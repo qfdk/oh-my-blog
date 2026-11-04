@@ -3,6 +3,8 @@
 
 # build output
 /dist
+# vinext 1.4 build 缓存，含 Server Actions 加密 key
+/.vinext
 
 # vinext typegen（tsc 依赖它，本地生成，不提交）
 /.next
