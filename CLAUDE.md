@@ -19,9 +19,11 @@ pnpm dev
 pnpm build
 
 # 本地生产预览（缓存、404、Link 预取只能在这里验证；读写 .wrangler/state 里的本地 KV）
+# 边缘缓存在这里只能看响应头，命中、过期、清缓存只能在线上验证
 pnpm exec vite preview --port 4173
 
 # 上传本地文章到 KV：不带 --local 会写线上并整体覆盖 posts:index（后台新建的文章会丢），本地验证只用 --local
+# 写线上不经过 Worker，清不了边缘缓存：页面最多 5 分钟过期后才更新（或重新部署）
 node scripts/upload-posts.mjs --local   # 写本地 .wrangler/state
 pnpm run upload-posts                   # 写线上
 
@@ -35,7 +37,20 @@ pnpm run deploy
 
 - **vinext**: Vite-based Next.js reimplementation，将 Next.js App Router 运行在 Cloudflare Workers 上
 - **Vite 插件**: `vinext()` + `cloudflare()` (在 `vite.config.ts` 中配置)
-- **Worker 入口**: `worker/index.ts` — CSRF 校验 + 图片优化 + vinext 委托 + 安全头（CSP 放行了 Cloudflare Web Analytics 的统计脚本）+ 修正 Link 预加载头里的空 `crossorigin`
+- **Worker 入口**: `worker/index.ts` — CSRF 校验 + 图片优化 + vinext 委托 + 安全头（CSP 放行了 Cloudflare Web Analytics 的统计脚本）+ 修正 Link 预加载头里的空 `crossorigin` + 边缘缓存策略和清缓存（见下节）
+
+### 边缘缓存 (Workers Caching)
+
+- `wrangler.jsonc` 的 `cache.enabled` 打开 Workers Caching：Cloudflare 在 Worker 前面查缓存，命中时 Worker 不运行、不读 KV。缓存键带 Worker 版本，每次部署都从空缓存开始
+- 只缓存公开页面的 HTML（`worker/index.ts` 的 `isCacheablePageRequest` + `applyEdgeCachePolicy`）：GET、200、`text/html`、没有 `Set-Cookie`，不是 RSC 请求（`RSC` 头或 `_rsc` 参数），路径不在 `/admin`、`/api/`、`/_vinext/` 下。新鲜期 5 分钟，过期后一周内先返回旧页面、同时在后台重新渲染
+- 其余响应一律标 `Cloudflare-CDN-Cache-Control: no-store`。不标的话，没带 `Cache-Control` 的 200（比如后台 API 的 JSON）会被默认缓存 2 小时
+- RSC 不能按网址缓存：同一个 `_rsc` 网址的内容还取决于没算进 `_rsc` 哈希的请求头（已挂载的布局）
+- 缓存头用 `Cloudflare-CDN-Cache-Control`，Cloudflare 用完就去掉，浏览器看不到。浏览器仍按 vinext 的 `Cache-Control: private, no-cache, no-store…` 不缓存页面；线上实测这个头不妨碍边缘缓存
+- 后台 API 写操作（POST/PUT/PATCH/DELETE）成功后 `ctx.cache.purge({ tags: ["pages"] })` 清掉所有页面。清缓存每分钟限 5 次（可以攒到 25 次），被限流时返回 `success: false`、不抛异常，只记日志。以后新增写 KV 的入口（比如 Server Actions）也要清缓存
+- `next.config.ts` 的 `htmlLimitedBots: /.*/` 不能删：vinext 默认只给爬虫在 `<head>` 里输出标题和描述，给浏览器的版本把它们流式输出在 body 里。缓存一个网址只存一份，存到浏览器版时爬虫就拿不到标题。没有 User-Agent 的请求 vinext 仍按浏览器版输出，这种响应不存进缓存
+- 页面渲染不能读请求头或 Cookie（`headers()`、`cookies()`），也不能按访客输出不同内容，否则一个人的页面会被缓存给所有人
+- 计费：开缓存后所有请求都按 Worker 请求计数，包括原本免费的静态文件；命中缓存不算 CPU 时间。2026-12 每天 500–3000 次 Worker 请求，离免费套餐每天 10 万次很远
+- 验证：本地 `vite preview` 没有 Workers Caching（`ctx.cache` 不存在，清缓存会记一条警告后跳过），只能看响应头。线上看 `cf-cache-status`：公开页面第一次 MISS、之后 HIT；RSC、404、`/api/` 是 BYPASS
 
 ### 数据存储 (Cloudflare KV)
 
@@ -85,10 +100,10 @@ pnpm run deploy
 
 ### UI 组件
 
-- **主题**: next-themes + ThemeToggle，暗黑模式使用内联脚本防止闪烁（只加 class，不隐藏页面）
+- **主题**: next-themes + ThemeToggle，暗黑模式使用内联脚本防止闪烁（只加 class，不隐藏页面）。ThemeToggle 在服务端直接输出，显示太阳还是月亮、滑块在哪边都由 CSS 按 `<html>` 上的 `dark` 类决定；不要改回挂载后才渲染，那样首屏先缺开关、过一会儿才冒出来
 - **动画**: 内容区（`#content-area`）不做入场动画，首屏也不要隐藏页面。`#content-area` 在根 layout 里，站内跳转不会重新创建，入场动画只会在整页加载（打开、刷新）时播一次：淡入会推迟 LCP（Chrome 要等透明度动画结束才记），只做位移会让内容比侧栏低一截再滑上来，刷新时看着像抖动（位移动画不算布局偏移，CLS 测不出来）
-- **导航**: `Navigation/` 组件，移动端响应式
-- **加载**: NavigationLoading (NProgress 进度条) + PageReady (内容就绪信号)；内容区不包 Suspense，没有 spinner 卡片
+- **导航**: `Navigation/` 组件，移动端响应式。当前页高亮在服务端按 `usePathname()` 直接输出，不要等挂载后再加
+- **加载**: NavigationLoading (NProgress 进度条) + PageReady (内容就绪信号)；内容区不包 Suspense，没有 spinner 卡片。进度条在点击 150ms 后还没跳完才显示（站内跳转一般 40–60ms）；按着修饰键点击、`target` 指向别的窗口、下载链接不启动进度条
 - **样式**: Tailwind CSS + CSS Modules (`admin.module.css`, `layout.module.css` 等)
 
 ## vinext 注意事项
