@@ -13,10 +13,6 @@ export default async function Home({searchParams}: HomeProps) {
     const page = Number((await searchParams).page) || 1;
     const {posts, pagination} = await getPaginatedPosts(page);
 
-    if (pagination.currentPage < pagination.totalPages) {
-        void getPaginatedPosts(pagination.currentPage + 1);
-    }
-
     if (!posts.length) {
         return <div>没有找到文章</div>;
     }

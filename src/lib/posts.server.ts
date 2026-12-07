@@ -1,6 +1,7 @@
+import { cache } from "react";
 import { env } from "cloudflare:workers";
 import { siteConfig } from "./constants";
-import type { PostMeta } from "@/types/post";
+import type { CategoryItem, PostMeta } from "@/types/post";
 
 const POSTS_PER_PAGE = 4;
 
@@ -11,12 +12,14 @@ const formatDate = (date: Date) => {
     return `${year}年${month}月${day}日`;
 };
 
-export async function getCategories(): Promise<{ slug: string; name: string }[]> {
-    const raw = await env.BLOG_POSTS.get("categories:index", { type: "json", cacheTtl: 60 }) as { slug: string; name: string }[] | null;
+// cache() 只在一次 RSC 渲染内去重（layout、page、generateMetadata 共用），请求结束就丢弃。
+// 不要改成模块级缓存：isolate 会跨请求复用，增改删后会显示旧数据。返回值是共享引用，调用方不要原地修改。
+export const getCategories = cache(async (): Promise<CategoryItem[]> => {
+    const raw = await env.BLOG_POSTS.get("categories:index", { type: "json", cacheTtl: 60 }) as CategoryItem[] | null;
     return raw && Array.isArray(raw) ? raw : siteConfig.categories;
-}
+});
 
-async function fetchPostIndex() {
+const fetchPostIndex = cache(async () => {
     const [raw, categories] = await Promise.all([
         env.BLOG_POSTS.get("posts:index", { type: "json", cacheTtl: 60 }) as Promise<PostMeta[] | null>,
         getCategories(),
@@ -35,7 +38,10 @@ async function fetchPostIndex() {
         excerpt: meta.excerpt,
         rawDate: meta.date,
     }));
-}
+});
+
+const getPostContent = cache((id: string): Promise<string | null> =>
+    env.BLOG_POSTS.get(`posts:content:${id}`, { cacheTtl: 60 }));
 
 export async function getAllPosts() {
     return fetchPostIndex();
@@ -69,7 +75,7 @@ export async function getPaginatedPosts(page: number = 1) {
 export async function getPostById(id: string) {
     try {
         const [markdownContent, allPosts] = await Promise.all([
-            env.BLOG_POSTS.get(`posts:content:${id}`, { cacheTtl: 60 }),
+            getPostContent(id),
             getAllPosts(),
         ] as const);
         if (!markdownContent) return null;
@@ -90,18 +96,4 @@ export async function getPostById(id: string) {
         console.error("Error in getPostById:", error);
         return null;
     }
-}
-
-export async function generateStaticParams() {
-    const posts = await getAllPosts();
-    const totalPages = Math.ceil(posts.length / POSTS_PER_PAGE);
-
-    return {
-        pages: Array.from({ length: Math.min(3, totalPages) }, (_, i) => ({
-            page: (i + 1).toString()
-        })),
-        posts: posts.slice(0, 10).map(post => ({
-            id: post.id
-        }))
-    };
 }
