@@ -2,37 +2,24 @@
 "use client";
 
 import {useTheme} from "next-themes";
-import {useEffect, useState} from "react";
 import {Moon, Sun} from "lucide-react";
 import styles from "./style.module.css";
 
+// 开关在服务端直接输出：显示太阳还是月亮、滑块在左还是右，都由 CSS 按 <html> 上的 dark 类决定。
+// dark 类由根布局 <head> 里的脚本在首次绘制前加上，所以第一帧就是对的。不要改回挂载后才渲染：
+// 首屏会先缺一个开关，过一会儿再冒出来。
 export function ThemeToggle() {
-    const [mounted, setMounted] = useState(false);
-    const {systemTheme, theme, setTheme} = useTheme();  // 添加 systemTheme
-
-    useEffect(() => {
-        setMounted(true);
-    }, []);
-
-    // 获取当前实际的主题
-    const currentTheme = theme === "system" ? systemTheme : theme;
-
-    if (!mounted) {
-        return null;
-    }
+    const {setTheme} = useTheme();
 
     return (
         <button
-            onClick={() => setTheme(currentTheme === "light" ? "dark" : "light")}
-            className={`${styles.switch} ${currentTheme === "dark" ? styles.dark : ""}`}
+            onClick={() => setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark")}
+            className={styles.switch}
             aria-label="Toggle theme"
         >
             <span className={styles.slider}>
-                {currentTheme === "dark" ? (
-                    <Moon size={12} className={styles.icon}/>
-                ) : (
-                    <Sun size={12} className={styles.icon}/>
-                )}
+                <Sun size={12} className={`${styles.icon} ${styles.sun}`}/>
+                <Moon size={12} className={`${styles.icon} ${styles.moon}`}/>
             </span>
         </button>
     );
