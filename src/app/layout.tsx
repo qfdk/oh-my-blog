@@ -96,6 +96,12 @@ const SidebarSkeleton = () => {
     );
 };
 
+// 分页是普通 <a>（整页跳转），悬停时让浏览器预取下一页文档。只匹配分页：Link 点击走客户端路由，
+// 文档预取会被丢弃。必须服务端渲染在 head 里，客户端插入的不生效。
+const SPECULATION_RULES = JSON.stringify({
+    prefetch: [{source: "document", where: {selector_matches: "[data-pagination] a"}, eagerness: "moderate"}],
+});
+
 export default function RootLayout({children}: {
     children: React.ReactNode
 }) {
@@ -116,6 +122,7 @@ export default function RootLayout({children}: {
                     })();
                 `
             }} />
+            <script type="speculationrules" dangerouslySetInnerHTML={{__html: SPECULATION_RULES}}/>
             <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
             <link rel="apple-touch-icon-precomposed" href="/apple-touch-icon.png" />
         </head>
