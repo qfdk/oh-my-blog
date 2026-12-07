@@ -33,11 +33,23 @@ const SECURITY_HEADERS: Record<string, string> = {
     "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-ancestors 'none'",
 };
 
-function withSecurityHeaders(response: Response): Response {
+// vinext 的客户端组件 CSS（导航栏样式）渲染成 <link rel="stylesheet" crossorigin="">，React 据此生成的 Link
+// 预加载头也是 crossorigin=""（Cloudflare 缓存成 103 Early Hints 时再改写成 crossorigin=）。Chrome 不认空值，
+// 整条预加载被丢掉，这个 CSS 只能等 HTML 到了再取，首屏多一次往返。"" 和 "anonymous" 在 HTML 里是同一种
+// CORS 模式，改写后预加载仍能和 <link crossorigin=""> 匹配。
+function fixEmptyCrossOrigin(headers: Headers): void {
+  const link = headers.get("Link");
+  if (link?.includes('crossorigin=""')) {
+    headers.set("Link", link.replaceAll('crossorigin=""', 'crossorigin="anonymous"'));
+  }
+}
+
+function withResponseHeaders(response: Response): Response {
   const newResponse = new Response(response.body, response);
   for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
     newResponse.headers.set(key, value);
   }
+  fixEmptyCrossOrigin(newResponse.headers);
   return newResponse;
 }
 
@@ -64,8 +76,8 @@ export default {
       });
     }
 
-    // Delegate everything else to vinext, add security headers
+    // Delegate everything else to vinext, add security headers and fix the Link preload header
     const response = await handler.fetch(request);
-    return withSecurityHeaders(response);
+    return withResponseHeaders(response);
   },
 };
