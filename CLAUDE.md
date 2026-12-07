@@ -86,7 +86,7 @@ pnpm run deploy
 ### UI 组件
 
 - **主题**: next-themes + ThemeToggle，暗黑模式使用内联脚本防止闪烁（只加 class，不隐藏页面）
-- **动画**: 首屏不要用透明度做入场动画或隐藏页面，Chrome 要等透明度动画结束才记 LCP；内容区入场动画 `slideUp` 只做位移
+- **动画**: 内容区（`#content-area`）不做入场动画，首屏也不要隐藏页面。`#content-area` 在根 layout 里，站内跳转不会重新创建，入场动画只会在整页加载（打开、刷新）时播一次：淡入会推迟 LCP（Chrome 要等透明度动画结束才记），只做位移会让内容比侧栏低一截再滑上来，刷新时看着像抖动（位移动画不算布局偏移，CLS 测不出来）
 - **导航**: `Navigation/` 组件，移动端响应式
 - **加载**: NavigationLoading (NProgress 进度条) + PageReady (内容就绪信号)；内容区不包 Suspense，没有 spinner 卡片
 - **样式**: Tailwind CSS + CSS Modules (`admin.module.css`, `layout.module.css` 等)

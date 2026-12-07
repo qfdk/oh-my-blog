@@ -98,10 +98,6 @@ header p {
     align-self: flex-start;
 }
 
-.layout > div {
-    animation: slideUp 0.4s ease-out;
-}
-
 .article {
     background: var(--article-bg);
     padding: 25px;
@@ -932,16 +928,6 @@ html[class~="dark"] .shiki span {
     }
 }
 
-/* 只做位移不做淡入：Chrome 要等透明度动画结束才记 LCP（实测推迟约 400ms） */
-@keyframes slideUp {
-    0% {
-        transform: translateY(10px);
-    }
-    100% {
-        transform: translateY(0);
-    }
-}
-
 /* 桌面端确保侧边栏显示 */
 @media (min-width: 769px) {
     .layout.with-sidebar {
@@ -1159,10 +1145,6 @@ html[class~="dark"] .shiki span {
 :root.admin-mode .layout.with-sidebar {
     display: block !important;
     margin: 0;
-}
-
-:root.admin-mode #content-area {
-    animation: none;
 }
 
 :root.admin-mode .content-loading-card {
