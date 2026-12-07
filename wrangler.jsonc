@@ -6,6 +6,9 @@
     "nodejs_compat"
   ],
   "main": "./worker/index.ts",
+  // Workers Caching：Worker 前面的一层缓存，命中时 Worker 不运行。能不能缓存由 worker/index.ts 设置的响应头决定，
+  // 只缓存公开页面的 HTML。缓存键里带 Worker 版本，每次部署都从空缓存开始。
+  "cache": { "enabled": true },
   "assets": {
     "not_found_handling": "none",
     "binding": "ASSETS"

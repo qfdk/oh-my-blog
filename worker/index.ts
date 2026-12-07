@@ -20,7 +20,58 @@ interface Env {
   BLOG_POSTS: KVNamespace;
 }
 
+// 只写出用到的 ctx 部分（项目没装 Workers 的类型）。cache 是 Workers Caching 的接口，本地 vite preview 里没有。
+interface WorkerContext {
+  cache?: {
+    purge(options: { tags: string[] }): Promise<{ success: boolean; errors: { code: number; message: string }[] }>;
+  };
+}
+
 const NO_STORE = { "Cache-Control": "no-store" };
+
+// Workers Caching（wrangler.jsonc 的 cache.enabled）在 Worker 前面加了一层缓存，命中时 Worker 不运行、不读 KV、不渲染。
+// 只缓存公开页面的 HTML：新鲜期 5 分钟，过期后一周内先返回旧页面、同时在后台重新渲染（stale-while-revalidate）。
+// 后台增删改会立刻清缓存（purgePageCache），5 分钟只是兜底：清缓存失败，或用 upload-posts 直接写 KV 时，
+// 页面最迟在过期后的下一次访问时更新。Cloudflare-CDN-Cache-Control 只给 Cloudflare 看，不会转发给浏览器，
+// 浏览器仍按 vinext 的 Cache-Control 不缓存页面。
+const PAGE_CACHE_TAG = "pages";
+const PAGE_EDGE_CACHE = "max-age=300, stale-while-revalidate=604800";
+const ADMIN_WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+function isCacheablePageRequest(request: Request, url: URL): boolean {
+  if (request.method !== "GET") return false;
+  // 客户端跳转和预取拿的是 RSC 数据。同一个 _rsc 网址的内容还取决于没算进 _rsc 哈希的请求头（已挂载的布局），
+  // 按网址缓存会把一个人的数据发给另一个人。
+  if (request.headers.has("RSC") || url.searchParams.has("_rsc")) return false;
+  // 没有 User-Agent 时 vinext 仍按浏览器输出（元数据流式输出，见 next.config.ts），这份 HTML 不能存给别人用。
+  if (!request.headers.get("User-Agent")) return false;
+  const path = url.pathname;
+  return !path.startsWith("/admin") && !path.startsWith("/api/") && !path.startsWith("/_vinext/") && !path.startsWith("/__vinext/");
+}
+
+function applyEdgeCachePolicy(response: Response, cacheablePage: boolean): void {
+  const { headers } = response;
+  const isHtml = headers.get("Content-Type")?.startsWith("text/html") ?? false;
+  if (cacheablePage && response.status === 200 && isHtml && !headers.has("Set-Cookie")) {
+    headers.set("Cloudflare-CDN-Cache-Control", PAGE_EDGE_CACHE);
+    headers.set("Cache-Tag", PAGE_CACHE_TAG);
+  } else {
+    // 其余响应一律不进边缘缓存。不写的话，没带 Cache-Control 的 200（比如后台 API 的 JSON）会被默认缓存 2 小时。
+    headers.set("Cloudflare-CDN-Cache-Control", "no-store");
+  }
+}
+
+// 后台增删改文章、改分类之后清掉所有缓存的页面：首页、分页、文章、分类、归档都可能受影响，逐个算不如全清。
+// 免费套餐每分钟最多清 5 次（可以攒到 25 次），手动操作用不完。失败只记日志：数据已经写进 KV，页面最迟 5 分钟后更新。
+async function purgePageCache(ctx: WorkerContext): Promise<void> {
+  if (!ctx.cache) {
+    // 本地 vite preview 没有 Workers Caching。线上出现这条说明没清成，页面要等过期（最多 5 分钟）后才更新
+    console.warn("ctx.cache is unavailable, page cache not purged");
+    return;
+  }
+  const result = await ctx.cache.purge({ tags: [PAGE_CACHE_TAG] });
+  if (!result.success) console.error("page cache purge failed:", JSON.stringify(result.errors));
+}
 
 const SECURITY_HEADERS: Record<string, string> = {
   "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
@@ -44,21 +95,23 @@ function fixEmptyCrossOrigin(headers: Headers): void {
   }
 }
 
-function withResponseHeaders(response: Response): Response {
+function withResponseHeaders(response: Response, cacheablePage: boolean): Response {
   const newResponse = new Response(response.body, response);
   for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
     newResponse.headers.set(key, value);
   }
   fixEmptyCrossOrigin(newResponse.headers);
+  applyEdgeCachePolicy(newResponse, cacheablePage);
   return newResponse;
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: WorkerContext): Promise<Response> {
     const url = new URL(request.url);
+    const isAdminApi = url.pathname.startsWith("/api/admin");
 
     // CSRF protection for admin write APIs
-    if (url.pathname.startsWith("/api/admin") && request.method !== "GET") {
+    if (isAdminApi && request.method !== "GET") {
       const origin = request.headers.get("Origin");
       if (origin && origin !== url.origin) {
         return new Response("Forbidden", { status: 403, headers: NO_STORE });
@@ -76,8 +129,9 @@ export default {
       });
     }
 
-    // Delegate everything else to vinext, add security headers and fix the Link preload header
+    // Delegate everything else to vinext, add security headers, fix the Link preload header and set the edge cache policy
     const response = await handler.fetch(request);
-    return withResponseHeaders(response);
+    if (isAdminApi && ADMIN_WRITE_METHODS.has(request.method) && response.ok) await purgePageCache(ctx);
+    return withResponseHeaders(response, isCacheablePageRequest(request, url));
   },
 };
