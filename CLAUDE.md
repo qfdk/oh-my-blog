@@ -18,8 +18,12 @@ pnpm dev
 # 构建
 pnpm build
 
-# 上传本地文章到 KV
-pnpm run upload-posts
+# 本地生产预览（缓存、404、Link 预取只能在这里验证；读写 .wrangler/state 里的本地 KV）
+pnpm exec vite preview --port 4173
+
+# 上传本地文章到 KV：不带 --local 会写线上并整体覆盖 posts:index（后台新建的文章会丢），本地验证只用 --local
+node scripts/upload-posts.mjs --local   # 写本地 .wrangler/state
+pnpm run upload-posts                   # 写线上
 
 # 部署到 Cloudflare Workers
 pnpm run deploy
@@ -47,7 +51,7 @@ pnpm run deploy
 
 | 文件 | 说明 |
 |------|------|
-| `src/lib/posts.server.ts` | 前台文章读取 — `fetchPostIndex()` 并行读取文章和分类，注入 `categoryName` |
+| `src/lib/posts.server.ts` | 前台文章读取 — `fetchPostIndex()` 并行读取文章和分类，注入 `categoryName`；KV 读取用 React `cache()` 按请求去重（不要用模块级缓存） |
 | `src/lib/admin.server.ts` | 后台 CRUD — 文章增删改查 + 分类管理 |
 | `src/lib/markdown-utils.ts` | Markdown 渲染 (markdown-it + shiki，github-light/dark 主题) |
 | `src/lib/constants.ts` | 站点配置 (导航、默认分类、友链) |
@@ -77,10 +81,12 @@ pnpm run deploy
 - **归档** (`/archive`): 按年份归档
 - **关于** (`/about`): 关于页面
 - **友链** (`/friends`): 友情链接
+- **预取**: 文章列表、导航的 `Link` 用 `prefetch={true}`；侧栏分类用 `prefetch={false}`；分页是普通 `<a>`（iOS 点击问题），由根 layout `<head>` 里的 Speculation Rules 在悬停时预取（只对 Chromium 生效）
 
 ### UI 组件
 
-- **主题**: next-themes + ThemeToggle，暗黑模式使用内联脚本防止闪烁
+- **主题**: next-themes + ThemeToggle，暗黑模式使用内联脚本防止闪烁（只加 class，不隐藏页面）
+- **动画**: 首屏不要用透明度做入场动画或隐藏页面，Chrome 要等透明度动画结束才记 LCP；内容区入场动画 `slideUp` 只做位移
 - **导航**: `Navigation/` 组件，移动端响应式
 - **加载**: NavigationLoading (NProgress 进度条) + PageReady (内容就绪信号)；内容区不包 Suspense，没有 spinner 卡片
 - **样式**: Tailwind CSS + CSS Modules (`admin.module.css`, `layout.module.css` 等)
@@ -93,6 +99,9 @@ pnpm run deploy
 - `vite.config.ts` 必须包含 `cloudflare()` 插件才能正常部署
 - ~~新增路由文件后需要重启 dev server~~ (vinext 0.0.19 已修复)
 - 客户端导航不会重新执行服务端组件 — 后台客户端组件需要通过 `useEffect` 从 API 获取最新数据
+- Link 预取只在生产构建里运行（dev 不预取）。所有路由都是 force-dynamic：默认（auto）只预取路由外壳，点击时仍要请求完整 RSC；`prefetch={true}` 预取完整 RSC（视口内低优先级、悬停或触摸高优先级，客户端缓存 300 秒，爬虫 UA 跳过），每个 URL 还会多发一个不读 KV 的外壳请求；`prefetch={false}` 视口和悬停都不预取
+- 请求内去重用 React `cache()`：plugin-rsc 给 React 注入了 AsyncLocalStorage，`await` 之后也能命中；generateMetadata、layout、page 在同一次 RSC 渲染里共用缓存。不要用模块级变量缓存 KV 结果
+- Speculation Rules 必须服务端渲染在根 layout 的 `<head>` 里（客户端插入的 script 不生效），只匹配普通 `<a>`；不要匹配 `Link`，因为 Link 点击走客户端路由，文档预取会被丢弃，白白多一次 SSR
 
 ## File Organization
 
