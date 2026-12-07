@@ -545,3 +545,13 @@
         min-height: 300px;
     }
 }
+
+/* 触屏设备上输入框不小于 16px：iOS Safari 聚焦字号小于 16px 的输入框时会自动放大页面 */
+@media (pointer: coarse) {
+    .fieldGroup input,
+    .fieldGroup select,
+    .categoryAddForm input,
+    .editorTextarea {
+        font-size: 16px;
+    }
+}

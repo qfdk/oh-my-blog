@@ -36,11 +36,12 @@ export const metadata: Metadata = {
     }
 };
 
+// 不要禁止缩放（userScalable: false 或 maximumScale 小于 5）：低视力用户要靠放大看清内容。
+// 连点导航时误触双击放大由 globals.css 里 body 的 touch-action 处理；后台输入框在触屏上用 16px，
+// iOS 聚焦时不会自动放大（admin.module.css 末尾）。
 export const viewport = {
     width: 'device-width',
     initialScale: 1,
-    maximumScale: 1,
-    userScalable: false,
     themeColor: [
         { media: '(prefers-color-scheme: light)', color: 'white' },
         { media: '(prefers-color-scheme: dark)', color: '#0f172a' },
