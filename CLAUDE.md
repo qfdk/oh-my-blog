@@ -35,7 +35,7 @@ pnpm run deploy
 
 - **vinext**: Vite-based Next.js reimplementation，将 Next.js App Router 运行在 Cloudflare Workers 上
 - **Vite 插件**: `vinext()` + `cloudflare()` (在 `vite.config.ts` 中配置)
-- **Worker 入口**: `worker/index.ts` — CSRF 校验 + 图片优化 + vinext 委托
+- **Worker 入口**: `worker/index.ts` — CSRF 校验 + 图片优化 + vinext 委托 + 安全头（CSP 放行了 Cloudflare Web Analytics 的统计脚本）+ 修正 Link 预加载头里的空 `crossorigin`
 
 ### 数据存储 (Cloudflare KV)
 
@@ -102,6 +102,7 @@ pnpm run deploy
 - Link 预取只在生产构建里运行（dev 不预取）。所有路由都是 force-dynamic：默认（auto）只预取路由外壳，点击时仍要请求完整 RSC；`prefetch={true}` 预取完整 RSC（视口内低优先级、悬停或触摸高优先级，客户端缓存 300 秒，爬虫 UA 跳过），每个 URL 还会多发一个不读 KV 的外壳请求；`prefetch={false}` 视口和悬停都不预取
 - 请求内去重用 React `cache()`：plugin-rsc 给 React 注入了 AsyncLocalStorage，`await` 之后也能命中；generateMetadata、layout、page 在同一次 RSC 渲染里共用缓存。不要用模块级变量缓存 KV 结果
 - Speculation Rules 必须服务端渲染在根 layout 的 `<head>` 里（客户端插入的 script 不生效），只匹配普通 `<a>`；不要匹配 `Link`，因为 Link 点击走客户端路由，文档预取会被丢弃，白白多一次 SSR
+- Early Hints：React 按页面里的样式表生成 Link 预加载头，Cloudflare 按 URL 缓存这些头，下次请求先回 103。客户端组件 CSS 渲染成 `<link crossorigin="">`，生成的头带空 `crossorigin`，Chrome 会丢掉这类预加载，`worker/index.ts` 统一改写成 `anonymous`。本地 `vite preview` 的响应不带 Link 头，Early Hints 只能在线上验证；改动后每个 URL 的第一次请求拿到的是旧的 103 或没有 103
 
 ## File Organization
 
