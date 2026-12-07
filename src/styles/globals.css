@@ -100,7 +100,7 @@ header p {
 }
 
 .layout > div {
-    animation: fadeIn 0.4s ease-out;
+    animation: slideUp 0.4s ease-out;
 }
 
 .article {
@@ -933,13 +933,12 @@ html[class~="dark"] .shiki span {
     }
 }
 
-@keyframes fadeIn {
+/* 只做位移不做淡入：Chrome 要等透明度动画结束才记 LCP（实测推迟约 400ms） */
+@keyframes slideUp {
     0% {
-        opacity: 0;
         transform: translateY(10px);
     }
     100% {
-        opacity: 1;
         transform: translateY(0);
     }
 }
