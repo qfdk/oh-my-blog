@@ -106,19 +106,12 @@ export default function RootLayout({children}: {
                 __html: `
                     (function() {
                         var d = document.documentElement;
-                        d.style.opacity = '0';
                         var theme = localStorage.getItem('theme');
                         if (theme === 'dark' || (!theme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
                             d.classList.add('dark');
                         }
                         if (location.pathname.startsWith('/admin')) {
                             d.classList.add('admin-mode');
-                        }
-                        function show() { d.style.opacity = ''; }
-                        if (document.readyState === 'loading') {
-                            document.addEventListener('DOMContentLoaded', show);
-                        } else {
-                            show();
                         }
                     })();
                 `
