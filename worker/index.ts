@@ -27,8 +27,10 @@ const SECURITY_HEADERS: Record<string, string> = {
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
   "Cross-Origin-Opener-Policy": "same-origin",
+  // static.cloudflareinsights.com：Cloudflare Web Analytics 自动注入的统计脚本。只写域名不写路径，
+  // 因为注入的地址带版本后缀（/beacon.min.js/v…）。数据回传本站 /cdn-cgi/rum，connect-src 的 'self' 已覆盖。
   "Content-Security-Policy":
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-ancestors 'none'",
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-ancestors 'none'",
 };
 
 function withSecurityHeaders(response: Response): Response {
