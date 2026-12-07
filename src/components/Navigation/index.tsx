@@ -36,6 +36,7 @@ export default function Navigation() {
                     <Link
                         key={item.href}
                         href={item.href}
+                        prefetch={true}
                         className={`${styles.navItem} ${isActive ? styles.active : ""}`}
                     >
                         <div className={styles.iconWrapper}>

@@ -89,6 +89,7 @@ export default async function ArchivePage() {
                                                 <li key={post.id} className={styles.post}>
                                                     <Link
                                                         href={`/posts/${post.id}`}
+                                                        prefetch={true}
                                                         className={styles.postTitle}
                                                     >
                                                         <span className={styles.date}>

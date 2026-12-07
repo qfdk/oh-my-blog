@@ -15,12 +15,12 @@ function ArticleCard({id, title, date, categoryName, category, excerpt}: Article
     return (
         <article className="article article-card">
             <h2 className={styles.title}>
-                <Link href={`/posts/${id}`} prefetch={false}>{title}</Link>
+                <Link href={`/posts/${id}`} prefetch={true}>{title}</Link>
             </h2>
             <div className="meta">发布于 {date} | 分类：{categoryName || category}</div>
             <div className="excerpt" dangerouslySetInnerHTML={{__html: excerpt}}/>
             <div className="read-more">
-                <Link href={`/posts/${id}`} prefetch={false}>继续阅读</Link>
+                <Link href={`/posts/${id}`} prefetch={true}>继续阅读</Link>
             </div>
         </article>
     );

@@ -50,7 +50,7 @@ export default async function Page({params}: { params: { slug: string } }) {
                         .sort((a, b) => b.rawDate.localeCompare(a.rawDate))
                         .map(post => (
                             <div key={post.id} className={styles.item}>
-                                <Link href={`/posts/${post.id}`} className={styles.link} prefetch={false}>
+                                <Link href={`/posts/${post.id}`} className={styles.link} prefetch={true}>
                                     {post.title}
                                 </Link>
                                 <span className={styles.date}>
